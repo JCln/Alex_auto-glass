@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateQuote,sendQuote,consumeRate} from '../server/quote.mjs';
+const valid={phone:'07700 900000',postcode:'sw1a 1aa',registration:'ab12 cde',window:'Front Windscreen',style:'Clear',notes:''};
+test('valid quote normalises vehicle and postcode',()=>{let {data}=validateQuote(valid);assert.equal(data.postcode,'SW1A 1AA');assert.equal(data.registration,'AB12 CDE')});
+test('reject invalid fields and unknown options',()=>{for(const bad of [{phone:'123'},{postcode:'1234'},{registration:'<>a'},{window:'bogus'},{style:'bogus'},{notes:'a'.repeat(1501)},{website:'spam'},{window:'Other (Please specify in notes)'}])assert.ok(validateQuote({...valid,...bad}).error)});
+test('reject absent or invalid types',()=>{assert.ok(validateQuote(null).error);assert.ok(validateQuote({...valid,phone:123}).error)});
+test('no delivery credentials means no reported success',async()=>assert.equal((await sendQuote(valid,{})).status,503));
+test('accepted email API response',async()=>{const result=await sendQuote(valid,{RESEND_API_KEY:'fake',QUOTE_FROM:'from@example.com',QUOTE_TO:'to@example.com'},async(url,request)=>{assert.equal(url,'https://api.resend.com/emails');assert.match(JSON.parse(request.body).text,/Vehicle registration/);return {ok:true,json:async()=>({id:'fake-test-id'})}});assert.equal(result.body.ok,true)});
+test('failed API response is not success',async()=>assert.equal((await sendQuote(valid,{RESEND_API_KEY:'fake',QUOTE_FROM:'a',QUOTE_TO:'b'},async()=>({ok:false}))).status,502));
+test('rate limit',()=>{assert.equal(consumeRate('test',1,2),true);assert.equal(consumeRate('test',2,2),true);assert.equal(consumeRate('test',3,2),false);assert.equal(consumeRate('test',60005,2),true)});
